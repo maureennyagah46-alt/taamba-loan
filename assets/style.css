@@ -1,0 +1,20 @@
+/* My MTC Namibia inspired colors */
+:root{
+  --mtc-blue:#007AC0;
+  --mtc-silver:#B2B2B2;
+  --bg:#f6fbff;
+  --accent:var(--mtc-blue);
+}
+*{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+body{margin:0;background:var(--bg);color:#111}
+.container{max-width:480px;margin:24px auto;padding:20px;background:#fff;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+header h1{margin:0 0 8px;color:var(--accent)}
+.page{margin-top:12px}
+.hidden{display:none}
+label{display:block;margin:8px 0 4px;font-size:14px;color:#333}
+input[type=text],input[type=tel],input[type=password],input[type=number]{width:100%;padding:10px;border:1px solid var(--mtc-silver);border-radius:6px}
+button{background:var(--accent);color:#fff;border:0;padding:10px 14px;border-radius:6px;cursor:pointer}
+button.secondary{background:#fff;color:var(--accent);border:1px solid var(--mtc-blue)}
+.actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.status{margin-top:10px;color:#666}
+footer{margin-top:18px;text-align:center;color:#666;font-size:12px}

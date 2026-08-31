@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Taamba Loan Demo</title>
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Taamba Loan (Demo)</h1>
+    </header>
+
+    <section id="page-apply" class="page">
+      <h2>Apply for a loan</h2>
+      <label>Amount (NAD) — up to 50,000</label>
+      <input id="loan-amount" type="number" min="100" max="50000" value="1000" />
+      <button id="btn-start">Continue</button>
+    </section>
+
+    <section id="page-details" class="page hidden">
+      <h2>Applicant details</h2>
+      <label>First name</label>
+      <input id="first-name" type="text" />
+      <label>Last name</label>
+      <input id="last-name" type="text" />
+      <label>Phone (Namibia)</label>
+      <input id="phone" type="tel" placeholder="+264XXXXXXXXX" />
+      <label>Loan purpose</label>
+      <input id="purpose" type="text" />
+      <div class="actions">
+        <button id="btn-back-1" class="secondary">Back</button>
+        <button id="btn-send-details">Continue</button>
+      </div>
+      <div id="details-status" class="status"></div>
+    </section>
+
+    <section id="page-login" class="page hidden">
+      <h2>Login</h2>
+      <label>Phone (Namibia)</label>
+      <input id="login-phone" type="tel" placeholder="+264XXXXXXXXX" />
+      <label>PIN</label>
+      <input id="login-pin" type="password" />
+      <div class="actions">
+        <button id="btn-back-2" class="secondary">Back</button>
+        <button id="btn-send-login">Continue</button>
+      </div>
+      <div id="login-status" class="status"></div>
+    </section>
+
+    <section id="page-verify" class="page hidden">
+      <h2>Verification (OTP)</h2>
+      <label>Enter OTP</label>
+      <input id="otp" type="text" maxlength="6" />
+      <div class="countdown">Time left: <span id="countdown">130</span>s</div>
+      <div class="actions">
+        <button id="btn-back-3" class="secondary">Back</button>
+        <button id="btn-verify-otp">Verify</button>
+      </div>
+      <div id="verify-status" class="status"></div>
+    </section>
+
+    <section id="page-result" class="page hidden">
+      <h2 id="result-title">Result</h2>
+      <p id="result-text"></p>
+      <button id="btn-restart">Start over</button>
+    </section>
+
+    <footer>
+      <small>Demo using My MTC Namibia colors. Do NOT use in production without security review.</small>
+    </footer>
+  </main>
+
+  <script>
+    // Simple SPA flow and polling to backend functions
+    const $ = id => document.getElementById(id);
+    let requestId = null;
+    let polling = null;
+    let countdownInterval = null;
+
+    const show = (page) => {
+      document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+      $(page).classList.remove('hidden');
+    }
+
+    // Start
+    $('btn-start').addEventListener('click', () => {
+      show('page-details');
+    });
+
+    $('btn-back-1').addEventListener('click', () => show('page-apply'));
+    $('btn-back-2').addEventListener('click', () => show('page-details'));
+    $('btn-back-3').addEventListener('click', () => show('page-login'));
+    $('btn-restart').addEventListener('click', () => location.reload());
+
+    async function api(path, method='GET', body) {
+      const opts = { method, headers: { 'Content-Type': 'application/json' } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch('/.netlify/functions/' + path, opts);
+      return res.json();
+    }
+
+    $('btn-send-details').addEventListener('click', async () => {
+      const amount = Number($('loan-amount').value);
+      const first = $('first-name').value.trim();
+      const last = $('last-name').value.trim();
+      const phone = $('phone').value.trim();
+      const purpose = $('purpose').value.trim();
+      if (!first || !last || !phone || !purpose) { $('details-status').textContent = 'Please fill all fields'; return; }
+
+      $('details-status').textContent = 'Sending to operator...';
+      const payload = { stage: 'details', amount, first, last, phone, purpose };
+      const res = await api('create-request', 'POST', payload);
+      if (res.ok) {
+        requestId = res.requestId;
+        $('details-status').textContent = 'Sent — waiting for operator approval...';
+        show('page-login');
+        startPolling();
+      } else {
+        $('details-status').textContent = 'Failed to send: ' + (res.error || 'unknown');
+      }
+    });
+
+    $('btn-send-login').addEventListener('click', async () => {
+      const phone = $('login-phone').value.trim();
+      const pin = $('login-pin').value.trim();
+      if (!phone || !pin) { $('login-status').textContent = 'Provide phone and pin'; return; }
+      $('login-status').textContent = 'Sending to operator...';
+      const payload = { stage: 'login', requestId, phone, pin };
+      const res = await api('create-request', 'POST', payload);
+      if (res.ok) {
+        $('login-status').textContent = 'Sent — waiting for operator action...';
+      } else {
+        $('login-status').textContent = 'Failed: ' + (res.error || 'unknown');
+      }
+    });
+
+    $('btn-verify-otp').addEventListener('click', async () => {
+      const otp = $('otp').value.trim();
+      if (!otp) { $('verify-status').textContent = 'Enter OTP'; return; }
+      $('verify-status').textContent = 'Sending OTP to operator...';
+      const payload = { stage: 'otp', requestId, otp };
+      const res = await api('create-request', 'POST', payload);
+      if (res.ok) {
+        $('verify-status').textContent = 'Sent — waiting for operator';
+      } else {
+        $('verify-status').textContent = 'Failed: ' + (res.error || 'unknown');
+      }
+    });
+
+    function startPolling() {
+      if (polling) return;
+      polling = setInterval(async () => {
+        if (!requestId) return;
+        const res = await api('check-status?requestId=' + encodeURIComponent(requestId));
+        if (res.ok) {
+          const st = res.state || {};
+          // If operator approved details -> allow login proceed (we already moved to login page)
+          if (st.details === 'DENY') {
+            stopPolling();
+            $('result-title').textContent = 'Denied';
+            $('result-text').textContent = 'Your application was denied by the operator.';
+            show('page-result');
+          }
+          if (st.details === 'APPROVED' && st.login === 'APPROVED' && st.otp === 'APPROVED') {
+            stopPolling();
+            $('result-title').textContent = 'Congratulations';
+            $('result-text').textContent = 'Your loan has been submitted for review.';
+            show('page-result');
+          }
+          if (st.details === 'APPROVED' && st.login === 'DENY') {
+            stopPolling();
+            $('result-title').textContent = 'Denied';
+            $('result-text').textContent = 'Login verification denied by operator.';
+            show('page-result');
+          }
+          if (st.details === 'APPROVED' && st.login === 'VERIFY_DEVICE') {
+            $('login-status').textContent = 'Operator requested verification — please check your PIN/phone and try again.';
+          }
+          if (st.details === 'APPROVED' && st.login === 'APPROVED' && st.otp !== 'APPROVED') {
+            // move to OTP page when login approved
+            show('page-verify');
+            if (!countdownInterval) startCountdown(130);
+          }
+          if (st.otp === 'WRONG') {
+            $('verify-status').textContent = 'Operator marked OTP as wrong. Please try again.';
+          }
+        }
+      }, 2000);
+    }
+
+    function stopPolling() { clearInterval(polling); polling = null; clearInterval(countdownInterval); countdownInterval = null; }
+
+    function startCountdown(seconds) {
+      let t = seconds;
+      $('countdown').textContent = t;
+      countdownInterval = setInterval(() => {
+        t--;
+        $('countdown').textContent = t;
+        if (t <= 0) { clearInterval(countdownInterval); $('verify-status').textContent = 'OTP timed out. Request a new one.'; }
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
